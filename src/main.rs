@@ -1,5 +1,6 @@
 mod gesture;
 mod brightness;
+mod switcher;
 
 use gesture::{Edge, Recognizer};
 use libloading::{Library, Symbol};
@@ -85,16 +86,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         start(device, 0);
 
         println!("EdgePad radi (Ctrl+C za izlaz)");
-        for (edge, steps) in rx {
-            println!("{edge:?}: {steps}");
-                        match edge {
-                Edge::Right => change_volume(steps),
-                Edge::Left => {
-                    if let Err(e) = brightness::change(steps) {
-                        eprintln!("Greška: {e}");
-                    }
+                for (edge, steps) in rx {
+            let result: Result<(), Box<dyn std::error::Error>> = match (edge, steps) {
+                (Edge::Top, 0) => switcher::release().map_err(Into::into),
+                (_, 0) => Ok(()),
+                (Edge::Right, _) => {
+                    change_volume(steps);
+                    Ok(())
                 }
-                _ => {}
+                (Edge::Left, _) => brightness::change(steps),
+                (Edge::Top, _) => switcher::step(steps).map_err(Into::into),
+                (Edge::Bottom, _) => Ok(()),
+            };
+            if let Err(e) = result {
+                eprintln!("Greška: {e}");
             }
         }
     }
