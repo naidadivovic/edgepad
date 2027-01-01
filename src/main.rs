@@ -1,6 +1,7 @@
 mod gesture;
 mod brightness;
 mod switcher;
+mod seek;
 
 use gesture::{Edge, Recognizer};
 use libloading::{Library, Symbol};
@@ -96,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 (Edge::Left, _) => brightness::change(steps),
                 (Edge::Top, _) => switcher::step(steps).map_err(Into::into),
-                (Edge::Bottom, _) => Ok(()),
+                (Edge::Bottom, _) => seek::change(steps),
             };
             if let Err(e) = result {
                 eprintln!("Greška: {e}");

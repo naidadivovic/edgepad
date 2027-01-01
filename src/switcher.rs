@@ -10,7 +10,7 @@ const SHIFT_FLAG: u64 = 0x0002_0000;
 
 static HOLDING: AtomicBool = AtomicBool::new(false);
 
-fn key(code: u16, down: bool, flags: u64) -> Result<(), libloading::Error> {
+pub fn key(code: u16, down: bool, flags: u64) -> Result<(), libloading::Error> {
     unsafe {
         let cg = Library::new("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")?;
         let cf = Library::new("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")?;
