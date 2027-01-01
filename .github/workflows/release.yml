@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: edgepad-linux-x86_64
+            bin_path: target/x86_64-unknown-linux-gnu/release/edgepad
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: edgepad-macos-arm64
+            bin_path: target/aarch64-apple-darwin/release/edgepad
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: edgepad-macos-x86_64
+            bin_path: target/x86_64-apple-darwin/release/edgepad
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: edgepad-windows-x86_64.exe
+            bin_path: target/x86_64-pc-windows-msvc/release/edgepad.exe
+
+    steps:
+      - name: Checkout koda
+        uses: actions/checkout@v4
+
+      - name: Instaliraj Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Keširaj Cargo zavisnosti
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binarnog fajla
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Preimenuj binarni fajl
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "${{ matrix.bin_path }}" "dist/${{ matrix.artifact_name }}"
+
+      - name: Dodaj u GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ matrix.artifact_name }}
