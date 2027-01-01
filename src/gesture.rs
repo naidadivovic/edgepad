@@ -75,6 +75,11 @@ impl Recognizer {
             }
         }
     }
+
+    /// Vraća true dok je prst aktivan na bilo kojoj ivici
+    pub fn is_on_edge(&self) -> bool {
+        self.active.as_ref().and_then(|a| a.edge).is_some()
+    }
 }
 
 #[cfg(test)]
