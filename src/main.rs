@@ -2,11 +2,13 @@ mod gesture;
 mod brightness;
 mod switcher;
 mod seek;
+mod cursor;
 
 use gesture::{Edge, Recognizer};
 use libloading::{Library, Symbol};
 use std::ffi::c_void;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 
@@ -50,7 +52,9 @@ extern "C" fn on_touch(_dev: *mut c_void, data: *const Touch, count: i32, _time:
     };
 
     if let Ok(mut recognizer) = RECOGNIZER.lock() {
-        if let (Some(event), Some(tx)) = (recognizer.update(finger), EVENTS.get()) {
+        let event = recognizer.update(finger);
+        cursor::BLOCK.store(recognizer.is_on_edge(), Ordering::Relaxed);
+        if let (Some(event), Some(tx)) = (event, EVENTS.get()) {
             let _ = tx.send(event);
         }
     }
@@ -83,11 +87,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if device.is_null() {
             return Err("Touchpad nije pronađen".into());
         }
+        cursor::start();
         register(device, on_touch);
         start(device, 0);
 
         println!("EdgePad radi (Ctrl+C za izlaz)");
-                for (edge, steps) in rx {
+        for (edge, steps) in rx {
             let result: Result<(), Box<dyn std::error::Error>> = match (edge, steps) {
                 (Edge::Top, 0) => switcher::release().map_err(Into::into),
                 (_, 0) => Ok(()),
