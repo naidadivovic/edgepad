@@ -1,5 +1,11 @@
+mod gesture;
+
+use gesture::{Edge, Recognizer};
 use libloading::{Library, Symbol};
 use std::ffi::c_void;
+use std::process::Command;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Mutex, OnceLock};
 
 #[repr(C)]
 struct Point {
@@ -7,6 +13,7 @@ struct Point {
     y: f32,
 }
 
+// Raspored polja mora odgovarati Appleovoj strukturi (96 bajtova)
 #[repr(C)]
 struct Touch {
     frame: i32,
@@ -22,19 +29,45 @@ struct Touch {
 
 type Callback = extern "C" fn(*mut c_void, *const Touch, i32, f64, i32) -> i32;
 
+static RECOGNIZER: Mutex<Recognizer> = Mutex::new(Recognizer::new());
+static EVENTS: OnceLock<Sender<(Edge, i32)>> = OnceLock::new();
+
 extern "C" fn on_touch(_dev: *mut c_void, data: *const Touch, count: i32, _time: f64, _frame: i32) -> i32 {
-    if data.is_null() || count <= 0 {
-        return 0;
-    }
-    let touches = unsafe { std::slice::from_raw_parts(data, count as usize) };
-    for t in touches {
-        println!("x: {:.2}  y: {:.2}", t.position.x, t.position.y);
+    let touches = if data.is_null() || count <= 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(data, count as usize) }
+    };
+
+    // Stanja 3 i 4 znače da prst dodiruje touchpad
+    let mut down = touches.iter().filter(|t| t.state == 3 || t.state == 4);
+    let finger = match (down.next(), down.next()) {
+        (Some(t), None) => Some((t.identifier, t.position.x, t.position.y)),
+        _ => None,
+    };
+
+    if let Ok(mut recognizer) = RECOGNIZER.lock() {
+        if let (Some(event), Some(tx)) = (recognizer.update(finger), EVENTS.get()) {
+            let _ = tx.send(event);
+        }
     }
     0
 }
 
+fn change_volume(steps: i32) {
+    let script = format!(
+        "set volume output volume ((output volume of (get volume settings)) + {})",
+        steps * 6
+    );
+    if let Err(e) = Command::new("osascript").args(["-e", &script]).status() {
+        eprintln!("Greška pri promjeni glasnoće: {e}");
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport";
+    let (tx, rx) = mpsc::channel();
+    EVENTS.set(tx).expect("kanal je već postavljen");
 
     unsafe {
         let lib = Library::new(path)?;
@@ -50,9 +83,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         register(device, on_touch);
         start(device, 0);
 
-        println!("Pomjeraj prst po touchpadu (Ctrl+C za izlaz)");
-        loop {
-            std::thread::park();
+        println!("EdgePad radi (Ctrl+C za izlaz)");
+        for (edge, steps) in rx {
+            println!("{edge:?}: {steps}");
+            if edge == Edge::Right {
+                change_volume(steps);
+            }
         }
     }
+    Ok(())
 }
