@@ -51,8 +51,9 @@ impl Recognizer {
     /// finger = (id, x, y), ili None ako nema tačno jednog prsta
     pub fn update(&mut self, finger: Option<(i32, f32, f32)>) -> Option<(Edge, i32)> {
         let Some((id, x, y)) = finger else {
-            self.active = None;
-            return None;
+            // 0 koraka znači da je prst dignut s ivice
+            let ended = self.active.take().and_then(|a| a.edge);
+            return ended.map(|edge| (edge, 0));
         };
 
         match &mut self.active {
