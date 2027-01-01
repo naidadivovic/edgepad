@@ -85,6 +85,20 @@ fn send_alt_tab(reverse: bool) {
     }
 }
 
+fn change_brightness(steps: i32) {
+    let delta = steps * 5;
+    // Čita trenutnu svjetlinu preko WMI, doda/oduzme delta (ograničeno na 0..100) i primijeni
+    let script = format!(
+        "$b = (Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightness).CurrentBrightness; \
+         $next = [Math]::Max(0, [Math]::Min(100, $b + ({delta}))); \
+         (Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, $next)"
+    );
+
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        .spawn();
+}
+
 fn handle_event(edge: Edge, steps: i32) {
     if steps == 0 {
         return;
@@ -100,7 +114,7 @@ fn handle_event(edge: Edge, steps: i32) {
             tap_key(vk, steps);
         }
         Edge::Left => {
-            println!("EdgePad (Windows): brightness step {steps}");
+            change_brightness(steps);
         }
         Edge::Top => {
             send_alt_tab(steps < 0);
