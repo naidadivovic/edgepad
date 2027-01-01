@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, "feature/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  check:
+    name: Cargo Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout koda
+        uses: actions/checkout@v4
+
+      - name: Instaliraj Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo zavisnosti
+        uses: Swatinem/rust-cache@v2
+
+      - name: Pokreni cargo check
+        run: cargo check --verbose
