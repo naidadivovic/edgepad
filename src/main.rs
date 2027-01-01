@@ -3,6 +3,7 @@ mod brightness;
 mod switcher;
 mod seek;
 mod cursor;
+mod media; 
 
 use gesture::{Edge, Recognizer};
 use libloading::{Library, Symbol};
@@ -97,10 +98,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 (Edge::Top, 0) => switcher::release().map_err(Into::into),
                 (_, 0) => Ok(()),
                 (Edge::Right, _) => {
-                    change_volume(steps);
-                    Ok(())
-                }
-                (Edge::Left, _) => brightness::change(steps),
+    let key = if steps > 0 { media::SOUND_UP } else { media::SOUND_DOWN };
+    media::send(key, steps).map_err(Into::into)
+}
+(Edge::Left, _) => {
+    let key = if steps > 0 { media::BRIGHTNESS_UP } else { media::BRIGHTNESS_DOWN };
+    media::send(key, steps).map_err(Into::into)
+}
                 (Edge::Top, _) => switcher::step(steps).map_err(Into::into),
                 (Edge::Bottom, _) => seek::change(steps),
             };
