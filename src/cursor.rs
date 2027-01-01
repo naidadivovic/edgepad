@@ -2,72 +2,65 @@ use libloading::{Library, Symbol};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::Duration;
 
 pub static BLOCK: AtomicBool = AtomicBool::new(false);
 
-const K_CG_SESSION_EVENT_TAP: u32 = 1;
-const K_CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
-const K_CG_EVENT_TAP_OPTION_DEFAULT: u32 = 0;
-
-// Maska za MouseMoved (5), LeftMouseDragged (6), ScrollWheel (22)
-const EVENT_MASK: u64 = (1 << 5) | (1 << 6) | (1 << 22);
-
-type TapCallback = extern "C" fn(*mut c_void, u32, *mut c_void, *mut c_void) -> *mut c_void;
-
-extern "C" fn tap_callback(
-    _proxy: *mut c_void,
-    _event_type: u32,
-    event: *mut c_void,
-    _user_info: *mut c_void,
-) -> *mut c_void {
-    if BLOCK.load(Ordering::Relaxed) {
-        std::ptr::null_mut()
-    } else {
-        event
-    }
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct CGPoint {
+    x: f64,
+    y: f64,
 }
 
 pub fn start() {
     thread::spawn(|| unsafe {
-        let Ok(cg) = Library::new("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") else {
+        let Ok(cg) = Library::new("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        else {
+            eprintln!("Greška: nije moguće učitati CoreGraphics.");
             return;
         };
-        let Ok(cf) = Library::new("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation") else {
+        let Ok(cf) = Library::new("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        else {
+            eprintln!("Greška: nije moguće učitati CoreFoundation.");
             return;
         };
 
-        let tap_create: Symbol<
-            unsafe extern "C" fn(u32, u32, u32, u64, TapCallback, *mut c_void) -> *mut c_void,
-        > = cg.get(b"CGEventTapCreate").unwrap();
-        let create_source: Symbol<
-            unsafe extern "C" fn(*const c_void, *mut c_void, isize) -> *mut c_void,
-        > = cf.get(b"CFMachPortCreateRunLoopSource").unwrap();
-        let current_loop: Symbol<unsafe extern "C" fn() -> *mut c_void> =
-            cf.get(b"CFRunLoopGetCurrent").unwrap();
-        let add_source: Symbol<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)> =
-            cf.get(b"CFRunLoopAddSource").unwrap();
-        let run_loop: Symbol<unsafe extern "C" fn()> = cf.get(b"CFRunLoopRun").unwrap();
-        let tap_enable: Symbol<unsafe extern "C" fn(*mut c_void, bool)> =
-            cg.get(b"CGEventTapEnable").unwrap();
-        let k_cf_run_loop_common_modes: Symbol<*const *const c_void> =
-            cf.get(b"kCFRunLoopCommonModes").unwrap();
+        let associate: Symbol<unsafe extern "C" fn(i32) -> i32> =
+            cg.get(b"CGAssociateMouseAndMouseCursorPosition").unwrap();
+        let event_create: Symbol<unsafe extern "C" fn(*mut c_void) -> *mut c_void> =
+            cg.get(b"CGEventCreate").unwrap();
+        let event_get_location: Symbol<unsafe extern "C" fn(*mut c_void) -> CGPoint> =
+            cg.get(b"CGEventGetLocation").unwrap();
+        let warp_cursor: Symbol<unsafe extern "C" fn(CGPoint) -> i32> =
+            cg.get(b"CGWarpMouseCursorPosition").unwrap();
+        let cf_release: Symbol<unsafe extern "C" fn(*mut c_void)> =
+            cf.get(b"CFRelease").unwrap();
 
-        let tap = tap_create(
-            K_CG_SESSION_EVENT_TAP,
-            K_CG_HEAD_INSERT_EVENT_TAP,
-            K_CG_EVENT_TAP_OPTION_DEFAULT,
-            EVENT_MASK,
-            tap_callback,
-            std::ptr::null_mut(),
-        );
-        if tap.is_null() {
-            eprintln!("Upozorenje: CGEventTap nije pokrenut (provjeri Accessibility dozvole).");
-            return;
+        let mut locked_pos: Option<CGPoint> = None;
+
+        loop {
+            let blocked = BLOCK.load(Ordering::Relaxed);
+            if blocked {
+                if locked_pos.is_none() {
+                    let ev = event_create(std::ptr::null_mut());
+                    if !ev.is_null() {
+                        locked_pos = Some(event_get_location(ev));
+                        cf_release(ev);
+                    }
+                    associate(0);
+                }
+                if let Some(pos) = locked_pos {
+                    warp_cursor(pos);
+                }
+                thread::sleep(Duration::from_millis(2));
+            } else {
+                if locked_pos.is_some() {
+                    associate(1);
+                    locked_pos = None;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
         }
-
-        let source = create_source(std::ptr::null(), tap, 0);
-        add_source(current_loop(), source, **k_cf_run_loop_common_modes);
-        tap_enable(tap, true);
-        run_loop();
     });
 }
